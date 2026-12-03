@@ -91,12 +91,17 @@ def smooth_accuracy(P, y, groups, k=SMOOTH_K, classes=CHORDS):
 
 
 def main():
+    import argparse
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--refresh", action="store_true", help="Re-extract features_abs_64.csv from all frames")
+    args = ap.parse_args()
+
     print("=" * 70)
     print("STAGE 5: Training & Evaluating 9-Chord Recognition Pipeline (Absolute Runtime Space)")
     print("=" * 70)
 
     csv_path = ROOT / "artifacts" / "own_videos" / "features_abs_64.csv"
-    if csv_path.exists():
+    if csv_path.exists() and not args.refresh:
         df = pd.read_csv(csv_path)
         print(f"Loaded cached {csv_path.name} ({len(df)} rows)")
     else:
