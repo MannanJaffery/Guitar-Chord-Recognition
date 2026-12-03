@@ -1,74 +1,192 @@
-# Guitar Chord Recognition
+# Guitar Chord Recognition — Geometry-First Vision + Harmonic Audio
 
-Recognize guitar chords from video. **Stage 1 (this repo, current): visual chord classifier** from the fretting hand and fretboard. Stage 2 (planned): audio model and fusion.
+[![Python 3.12](https://img.shields.io/badge/Python-3.12-blue.svg)](https://www.python.org/)
+[![PyTorch](https://img.shields.io/badge/PyTorch-2.15-ee4c2c.svg)](https://pytorch.org/)
+[![MediaPipe](https://img.shields.io/badge/MediaPipe-HandLandmarker-00a8e8.svg)](https://developers.google.com/mediapipe)
+[![OpenCV](https://img.shields.io/badge/OpenCV-5.0-5c3ee8.svg)](https://opencv.org/)
+[![scikit-learn](https://img.shields.io/badge/scikit--learn-1.9-f7931e.svg)](https://scikit-learn.org/)
+[![Tests](https://img.shields.io/badge/Tests-9%20Passing-brightgreen.svg)](tests/)
 
-## Dataset
-[j-asra-j/guitar-chords](https://huggingface.co/datasets/j-asra-j/guitar-chords): 3,151 images, 14 classes (A, Am, B, Bm, C, Cm, D, Dm, E, Em, F, Fm, G, Gm). It is **classification-only** (image + label, no boxes). License is not stated upstream; check before any redistribution.
+Real-time **multimodal guitar chord recognition** from webcam video and microphone audio across **9 core chords (`A`, `Am`, `Bm`, `C`, `D`, `Dm`, `E`, `F`, `G`)**.
 
-Known issues (see `outputs/dataset_report/` after running the inspection):
-- **Cm, Fm, Gm have no validation/test images** in the official split. The notebook carves a slice from train.
-- Many images are augmented near-copies of the same photo, so validation accuracy is optimistic.
-- Cm/Fm/Gm appear to come from a single video each (same person and background), so the model may learn the background. **Collect your own photos** for a real test.
-- Class imbalance: 100 to 551 train images per class (handled with a weighted loss).
-- The upstream repo has filenames containing `:` that Windows cannot store, so we load the Hugging Face Parquet branch (`src/gcr/data.py`).
+Instead of feeding raw room pixels into an end-to-end CNN (which memorizes wall colors, shirts, and lighting), this project **decouples perception from musical classification**:
+1. **Vision** locates the fretboard, maps fingertips into **guitar-neck coordinates** (`string 1–6`, `fret 0–4`), and classifies the physical fingering tab.
+2. **Audio** computes a high-resolution **log-compressed Harmonic Chromagram** (`75–1400 Hz` + bass `75–260 Hz`) from the microphone and fuses predictions in real time.
 
-## Layout
+---
+
+## Why Geometry-First? (The "Shortcut Learning" Discovery)
+
+| Approach | Public Test Set (`j-asra-j/guitar-chords`) | Real-World Webcam | Why |
+|---|---|---|---|
+| **Whole-Image CNN (`EfficientNet-B0`)** | 93.7% *(optimistic)* | **0% (0 / 4)** | Learned room/background shortcuts instead of finger positions |
+| **Geometry-First Tab Pipeline** | — | **79.1%–89.2%** *(unseen takes)* | Invariant to room, shirt, and lighting; explains every fingertip (`S2 F1`, etc.) |
+| **Audio Chromagram (`RandomForest`)** | — | **86.3%** *(own)* / **85.9%** *(7 guitars)* | Acoustic pitch-class profile directly separates major/minor (`A`/`Am`, `E`/`C`) |
+
+---
+
+## System Architecture
+
+```mermaid
+flowchart TD
+    subgraph Vision["Visual Pipeline (Stages 1-5)"]
+        CAM["Webcam / Video Frame"] --> NECK["Stage 1: NeckNet (ResNet-18 Heatmap + Soft-Argmax)"]
+        NECK --> EMA["Temporal EMA Corner Smoothing + Geometry Sanity"]
+        EMA --> HOMO["Perspective Homography (s = along, v = across)"]
+
+        CAM --> MP["Stage 4: MediaPipe HandLandmarker + Fretting-Hand Selector"]
+        MP --> TRK["LandmarkTracker (1-3 Frame Velocity Persistence)"]
+
+        HOMO --> STR["Stage 2: StringNet / String Mapping (Strings 6..1)"]
+        HOMO --> FRT["Stage 3: FretNet / Equal-Temperament Spacing 2^-1/12"]
+        TRK & STR & FRT --> TAB["Fingertip Tab Extraction (str0-3, fr0-3)"]
+
+        TAB --> GATES{"Safety Gates: Open Position (<=3.5) & kNN Novelty"}
+        GATES -- Pass --> VCLF["Stage 5: Visual Chord Classifier (RF + HistGradientBoosting)"]
+        VCLF --> VSMOOTH["5-Frame Moving Average"]
+    end
+
+    subgraph Audio["Audio Pipeline (Stage 2)"]
+        MIC["Laptop Mic (22.05 kHz, 0.75s Ring Buffer)"] --> AGATE{"RMS & Spectral Flatness Gate"}
+        AGATE -- Active --> CHROMA["50-Dim Log-Chroma (nfft=16384: Full + Bass 75-260 Hz)"]
+        CHROMA --> ACLF["Audio Classifier (RandomForest, 7 Guitarists)"]
+    end
+
+    VSMOOTH --> FUSE["Smart Late Fusion (live_multimodal.py)"]
+    ACLF --> FUSE
+    FUSE --> UI["Live UI: Chord + Top-3 Bars | Toggleable VIDEO / Black AUDIO Mode"]
 ```
-configs/dataset.yaml        dataset settings
-src/gcr/data.py             dataset loading
-scripts/inspect_dataset.py  download + quality report -> outputs/dataset_report/
-scripts/make_notebook.py    regenerates notebooks/train_colab.ipynb
-notebooks/01_hand_landmarks_colab.ipynb  Phase 1: MediaPipe hand + fingertip detection (Colab)
-scripts/make_hand_notebook.py            regenerates the Phase 1 notebook
-notebooks/02_fretboard_detection.ipynb   Phase 2: classical OpenCV fretboard detection (Colab)
-scripts/make_fretboard_notebook.py       regenerates the Phase 2 notebook
-notebooks/03_fingertip_fret_mapping.ipynb  Phase 3: map MediaPipe fingertips onto the Phase 2 fretboard (Colab)
-scripts/make_mapping_notebook.py         regenerates the Phase 3 notebook (copies the Phase 2 detector out of notebook 02)
-notebooks/04a_extract_features.ipynb     Phase 4a: run Phases 1-3 over the whole dataset -> feature table (Colab, CPU, resumable)
-notebooks/04b_train_models.ipynb         Phase 4b: near-duplicate-safe split, CNN baseline + crop CNN, feature model, fusion (Colab, GPU)
-notebooks/04c_evaluate_and_demo.ipynb    Phase 4c: honest evaluation, own-photo test, live webcam demo (Colab)
-scripts/make_features_notebook.py, make_train_notebook.py, make_eval_notebook.py   regenerate the Phase 4 notebooks (run in that order)
-notebooks/05_chord_recognizer_colab.ipynb  ONE self-contained Colab/Kaggle notebook: neck finder, finger-position features, 9-chord classifier, honest report, video + webcam demo (saves to Drive, resumable)
-scripts/make_colab_notebook.py           regenerates notebook 05 (copies its library code out of the three scripts below)
-scripts/package_for_colab.py             zips your videos + neck labels (+ neck_v1.pt) into artifacts/colab_upload/own_data.zip for upload
-scripts/label_neck.py                    local click tool: mark the 4 corners of the fretboard on frames
-scripts/live_local.py, live_pipeline.py  live chord recognition on your own laptop (webcam or video file; click the on-screen button or press s to show/hide the strings and numbered frets); live_pipeline.py is shared with notebook 05
-scripts/prepare_fret_labels.py, label_frets.py   pick frames and click the nut + fret lines by hand (used to calibrate the fret numbers)
-requirements-live.txt                    packages for a local Python environment that runs the live script
-scripts/train_neck_detector.py, geometry_features.py, neck_structure.py   neck finder, hand-in-neck-coordinates features, strings/frets (library for notebook 05)
-scripts/export_images.py                 dataset -> data/images/<split>/<chord>/*.jpg
-scripts/make_sample_zip.py               builds data/guitar_chords_sample.zip (upload this to Colab; no Drive needed)
-notebooks/train_colab.ipynb training + evaluation (run on Colab)
-data/, outputs/             git-ignored
-```
 
-## Setup (local)
+---
+
+## Key Features
+
+- **5 Individually Trained Perception & Classification Stages:**
+  - **Stage 1 — `NeckNet` (`ResNet-18` FPN + Soft-Argmax):** Predicts 4 fretboard corners (`[nut_upper, nut_lower, body_lower, body_upper]`) with EMA smoothing and convexity/aspect sanity checks.
+  - **Stage 2 — `StringNet` (ConvNet):** Trained on **146 rectified neck crops** (`160×640`) to locate all 6 strings with 100% valid monotonic ordering (`4.66 px` mean error).
+  - **Stage 3 — `FretNet` (ConvNet + Acoustic Physics):** Trained on **137 fretboard crops** (including 27 hand-labeled nut/fret trajectories) using equal-temperament spacing ($r = 2^{-1/12}$), achieving **99.1% within ±1 fret**.
+  - **Stage 4 — `LandmarkTracker`:** Bridges 1–3 frame MediaPipe occlusion dropouts using velocity-decay extrapolation, plus `pick_fretting_hand()` to reject the strumming hand.
+  - **Stage 5 — `ChordNet` (`RF + HistGradientBoosting`):** Classifies chords strictly from fingertip `(string, fret)` tab coordinates, protected by an **open-position gate** (`fret <= 3.5`) and a **kNN novelty filter** that refuses non-chord hand shapes (`"unfamiliar hand shape - no chord"`).
+- **Real-Time Audio + Multimodal Late Fusion (`live_multimodal.py`):**
+  - Background `sounddevice` microphone stream with zero impact on video FPS (~13–15 FPS on CPU).
+  - **Clickable UI Mode Switch (`MODE: VIDEO / AUDIO` or `m` key):** Switch between the webcam + fretboard overlay (with `strings+frets` toggle via `s` key) and a **pure-black Microphone Audio Mode** featuring live 12-note Chromagram bars (`C..B`), top-3 probabilities, and RMS/flatness silence rejection.
+- **Interactive Data Collection & Annotation Tools:**
+  - `guided_video_recorder.py` & `guided_audio_recorder.py` — on-screen chord prompts, fingering tabs, pause controls, and automatic retraining.
+  - `label_neck.py` & `label_frets.py` — local click-annotation tools for neck corners and fret wires.
+
+---
+
+## Datasets & Measured Benchmarks
+
+### Datasets Used
+
+| Dataset | Scope | How It Is Used |
+|---|---|---|
+| **Custom Multi-Take Video Dataset** | **28 video takes**, **925 frames** (`530` usable) across 9 chords (`A, Am, Bm, D, Dm, F, G, C`: 3 takes each; `E`: 4 takes) | Primary training & **Leave-One-Take-Out CV** for Stage 5 Visual Classifier + Stage 1/2/3 fine-tuning |
+| **Custom Guitar Audio Dataset** | **20 WAV takes**, **423 active guitar windows** + `Noise` (room silence & background speech) | Fine-tunes Stage 2 Audio Classifier on real acoustic strumming, barre voicings, and room noise |
+| **[GuitarSet](https://zenodo.org/records/3371780)** *(Zenodo 3371780)* | **12,104 real acoustic guitar windows** across **6 guitarists** with `.jams` chord timestamps | Multi-guitarist audio training (`notebooks/07_guitarset_audio_colab.ipynb`) — boosts unseen-voicing generalization |
+| **[GuiFiR](https://github.com/kmu-ee-ailab/guifir_dataset)** *(IEEE Access 2026)* | **2,530 real frames** with exact 4-corner fretboard + 5-fingertip GT (`frame_gt_pose`) | Cross-domain neck & fingertip training on Google Colab (`notebooks/06_guifir_training_colab.ipynb`) |
+| **[j-asra-j/guitar-chords](https://huggingface.co/datasets/j-asra-j/guitar-chords)** | 3,151 images, 14 classes | Initial CNN baseline used to identify and prove background shortcut learning |
+
+### Benchmark Summary
+
+| Component | Metric | Result |
+|---|---|---|
+| **Stage 1: `NeckNet`** | Held-out Take 3 (`own_videos/C`) | **85.8%–87.5% IoU**, **8.4–15.8 px** median corner error |
+| **Stage 1: `NeckNet` (GuiFiR)** | Held-out GuiFiR clips (`2,530` frames) | **92.2% IoU** |
+| **Stage 2: `StringNet`** | Held-out rectified crops (`146` total) | **4.66 px** mean error, **100% valid string order** |
+| **Stage 3: `FretNet`** | Held-out fretboard crops (`137` total) | **99.1% within ±1 fret** |
+| **Stage 5: Visual 9-Chord Classifier** | Leave-One-Take-Out CV (`28` takes, `530` usable frames) | **79.1%** 5-frame smoothed (**65.8%** raw per-frame; up to **89.2%** on 23-take core) |
+| **Stage 2: Audio 9-Chord Classifier** | Combined GuitarSet (`12,104`) + Own (`423`) | **86.3%** own-guitar 5-fold CV \| **85.9%** across all 7 guitarists \| **64.5%** zero-shot unseen player |
+
+---
+
+## Quickstart (Local Setup)
+
+### 1. Create Virtual Environment & Install Dependencies
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe scripts/inspect_dataset.py
 ```
 
-## Using the sample zip in Colab (no Google Drive)
+### 2. Run Live Recognition
+- **Multimodal (Webcam + Microphone, with clickable Video / Black Audio Mode switch):**
+  ```powershell
+  .\.venv\Scripts\python.exe scripts/live_multimodal.py
+  ```
+- **Audio-Only Mode (Pure Black Microphone Interface):**
+  ```powershell
+  .\.venv\Scripts\python.exe scripts/live_multimodal.py --audio-only
+  ```
+- **Visual-Only Mode (Webcam / Video File):**
+  ```powershell
+  .\.venv\Scripts\python.exe scripts/live_local.py
+  .\.venv\Scripts\python.exe scripts/live_local.py --video path\to\video.mp4
+  ```
+
+**Window Controls:** `m` (or click **MODE** button) switches between Video & Black Audio mode · `s` (or click **strings+frets** button) toggles fretboard overlay · `r` resets smoothing · `q` quits.
+
+---
+
+## Training & Data Collection Guide
+
+### Record Your Own Data & Retrain Locally
 ```powershell
-.\.venv\Scripts\python.exe scripts/export_images.py        # once: writes data/images/
-.\.venv\Scripts\python.exe scripts/make_sample_zip.py       # writes data/guitar_chords_sample.zip (~24 MB, 20 photos per chord)
+# 1. Guided webcam recorder (pauses before each chord, shows fingering tab, auto-retrains)
+.\.venv\Scripts\python.exe scripts/guided_video_recorder.py
+
+# 2. Guided microphone recorder (open + barre/arpeggio + room noise, auto-retrains)
+.\.venv\Scripts\python.exe scripts/guided_audio_recorder.py
+
+# 3. Train individual stages directly
+.\.venv\Scripts\python.exe scripts/train_neck_detector.py --frames <dir> --labels <neck_labels.json> --out artifacts/models_local/neck_v2.pt
+.\.venv\Scripts\python.exe scripts/train_string_detector.py --epochs 45
+.\.venv\Scripts\python.exe scripts/train_fret_detector.py --epochs 30
+.\.venv\Scripts\python.exe scripts/train_chord_model.py --refresh
+.\.venv\Scripts\python.exe scripts/train_audio_model.py
 ```
-In the Phase 2 notebook, run the load cell and pick the zip in the file picker. At the end it downloads a results zip. Colab's disk is temporary, so download before closing.
 
-## Train (Colab)
-1. Upload `notebooks/train_colab.ipynb` to Google Colab (File > Upload notebook), or open it from GitHub once pushed.
-2. Runtime > Change runtime type > **T4 GPU**.
-3. Run all cells. The best checkpoint is saved to Drive at `MyDrive/guitar-chord-recognition/best.pt`.
-4. (Recommended) Add your own test photos to `MyDrive/guitar-chord-recognition/own_test/<Chord>/` and run the last cell.
+### Train on Google Colab (T4 GPU)
+- [notebooks/05_chord_recognizer_colab.ipynb](notebooks/05_chord_recognizer_colab.ipynb) — End-to-end visual pipeline on your own videos (`Drive` + zip fallback).
+- [notebooks/06_guifir_training_colab.ipynb](notebooks/06_guifir_training_colab.ipynb) — Co-trains `NeckNet` and `FingertipNet` on **GuiFiR** (`2,530` frames).
+- [notebooks/07_guitarset_audio_colab.ipynb](notebooks/07_guitarset_audio_colab.ipynb) — Extracts and trains on **GuitarSet** (`6` acoustic guitarists, `12,104` windows).
 
-## Model
-EfficientNet-B0 (ImageNet pretrained), 224x224 input, AdamW with OneCycle schedule, label smoothing 0.1, class-weighted cross-entropy, mild augmentation, no horizontal flip.
+### Run Unit Tests
+```powershell
+.\.venv\Scripts\python.exe -m pytest tests -v
+```
 
-## Roadmap
-- [x] Dataset inspection and report
-- [x] Colab training notebook (classifier)
-- [ ] Train, then evaluate on own photos
-- [ ] Hand/fretboard cropping (MediaPipe) to cut background reliance
-- [ ] Real-time webcam inference with temporal smoothing
-- [ ] Audio chord model and fusion
+---
+
+## Repository Layout
+
+```text
+Guitar-Chord-Recognition/
+├── configs/dataset.yaml                   # Dataset configuration
+├── notebooks/                             # Colab notebooks (01..07, generated from scripts/make_*.py)
+├── scripts/
+│   ├── geometry_features.py               # Homography, string/fret math, 64-dim tab features
+│   ├── live_pipeline.py                   # Real-time visual Pipeline + LandmarkTracker + overlay
+│   ├── live_local.py                      # Local visual webcam/video runner
+│   ├── audio_features.py                  # 50-dim log-chroma DSP (nfft=16384) + silence/noise gate
+│   ├── live_multimodal.py                 # Video + Mic fusion runner & black Audio Mode UI
+│   ├── train_neck_detector.py             # Stage 1: ResNet-18 NeckNet
+│   ├── train_string_detector.py           # Stage 2: StringNet CNN
+│   ├── train_fret_detector.py             # Stage 3: FretNet CNN
+│   ├── train_chord_model.py               # Stage 5: Visual 9-chord classifier + kNN novelty filter
+│   ├── train_audio_model.py               # Stage 2 Audio: 9-chord classifier (GuitarSet + Own)
+│   ├── guided_video_recorder.py           # Interactive webcam dataset recorder
+│   ├── guided_audio_recorder.py           # Interactive microphone dataset recorder
+│   ├── label_neck.py / label_frets.py     # Manual corner & fret-line click annotation tools
+│   └── make_*_notebook.py                 # Reproducible notebook generators
+├── src/gcr/data.py                        # Hugging Face dataset loader
+├── tests/
+│   ├── test_pipeline.py                   # Visual geometry, tracker & model tests
+│   └── test_audio_pipeline.py             # Audio chromagram, noise gate & fusion tests
+└── requirements.txt                       # Complete Python dependencies
+```
+
+---
+
+## Author
+**MannanJaffery** — [GitHub](https://github.com/MannanJaffery)

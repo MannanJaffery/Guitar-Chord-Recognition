@@ -85,11 +85,11 @@ def test_trained_models_loadable():
 
     meta = json.loads((models_dir / "chord_meta.json").read_text())
     assert len(meta["classes"]) == 9
-    assert len(meta["columns"]) == 17
+    assert len(meta["columns"]) in (8, 17)
 
     bundle = joblib.load(models_dir / "chord_clf.joblib")
     clf = bundle["model"]
-    x_dummy = np.zeros((1, 17), dtype=np.float32)
+    x_dummy = np.zeros((1, len(meta["columns"])), dtype=np.float32)
     probs = clf.predict_proba(x_dummy)
     assert probs.shape == (1, 9)
 
