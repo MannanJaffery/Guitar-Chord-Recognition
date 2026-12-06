@@ -21,5 +21,7 @@ joblib>=1.3.0
 # Testing & Dev
 pytest>=8.0
 
-# Web App (Streamlit)
+# Web App (Streamlit + Live WebRTC)
 streamlit>=1.40.0
+streamlit-webrtc>=0.47.0
+av>=12.0.0
