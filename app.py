@@ -279,7 +279,15 @@ def analyze_audio_bytes(wav_bytes: bytes, aud_bundle):
 
 def _get_ice_servers():
     """Build WebRTC ICE servers, preferring authenticated TURN from st.secrets."""
-    stun = [{"urls": ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"]}]
+    stun = [
+        {
+            "urls": [
+                "stun:stun.l.google.com:19302",
+                "stun:stun1.l.google.com:19302",
+                "stun:stun.cloudflare.com:3478",
+            ]
+        }
+    ]
     try:
         if "twilio" in st.secrets:
             return stun + get_twilio_ice_servers(), True
@@ -289,18 +297,7 @@ def _get_ice_servers():
             return stun + [{"urls": urls, "username": str(t["username"]), "credential": str(t["credential"])}], True
     except Exception:
         pass
-    fallback_turn = [
-        {
-            "urls": [
-                "turn:openrelay.metered.ca:80",
-                "turn:openrelay.metered.ca:443",
-                "turn:openrelay.metered.ca:443?transport=tcp",
-            ],
-            "username": "openrelayproject",
-            "credential": "openrelayproject",
-        }
-    ]
-    return stun + fallback_turn, False
+    return stun, False
 
 
 def main():
@@ -343,9 +340,11 @@ def main():
 
         ice_servers, has_custom_turn = _get_ice_servers()
         if not has_custom_turn:
-            st.info(
-                "Using public STUN/OpenRelay ICE servers. If WebRTC times out on Streamlit Cloud or a restrictive network, "
-                "add `[turn]` or `[twilio]` credentials in **App Settings -> Secrets**, or use the **Snapshot & File Upload** tab."
+            st.warning(
+                "No TURN relay configured in Streamlit Secrets. Live WebRTC works on `localhost`, "
+                "but on Streamlit Cloud (behind cloud NAT/firewalls) you either need free Metered/Twilio TURN credentials "
+                "in **Manage app -> Settings -> Secrets** (`[turn]` or `[twilio]`), or you can use the "
+                "**Snapshot & File Upload** tab (works 100% over HTTPS without WebRTC)."
             )
 
         webrtc_streamer(
