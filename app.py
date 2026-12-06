@@ -352,7 +352,7 @@ def main():
             mode=WebRtcMode.SENDRECV,
             video_frame_callback=proc.video_callback,
             audio_frame_callback=proc.audio_callback,
-            sendback_audio=False,
+            audio_html_attrs={"muted": True},
             media_stream_constraints={
                 "video": {
                     "width": {"ideal": 640},
