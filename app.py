@@ -27,7 +27,7 @@ import pandas as pd
 import streamlit as st
 import torch
 from scipy.io import wavfile
-from streamlit_webrtc import WebRtcMode, webrtc_streamer
+from streamlit_webrtc import WebRtcMode, get_twilio_ice_servers, webrtc_streamer
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -165,9 +165,11 @@ class LiveProcessor:
                         self.aud_probs, self.aud_best, self.aud_conf = None, None, 0.0
                     else:
                         self.aud_probs, self.aud_best, self.aud_conf = avg, lbl, conf
-        # Return silence to browser so mic audio never plays back out of speakers (eliminates echo loop)
+        # Return silence with preserved pts/time_base so aiortc never stalls RTP timestamps
         silent = av.AudioFrame(format=frame.format.name, layout=frame.layout.name, samples=frame.samples)
         silent.sample_rate = frame.sample_rate
+        silent.pts = frame.pts
+        silent.time_base = frame.time_base
         for p in silent.planes:
             p.update(bytes(p.buffer_size))
         return silent
@@ -275,6 +277,32 @@ def analyze_audio_bytes(wav_bytes: bytes, aud_bundle):
     return avg_probs, str(classes[top]), float(avg_probs[top]), mean_chroma, max_rms, min_flat, classes
 
 
+def _get_ice_servers():
+    """Build WebRTC ICE servers, preferring authenticated TURN from st.secrets."""
+    stun = [{"urls": ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"]}]
+    try:
+        if "twilio" in st.secrets:
+            return stun + get_twilio_ice_servers(), True
+        if "turn" in st.secrets:
+            t = st.secrets["turn"]
+            urls = list(t["urls"]) if isinstance(t["urls"], (list, tuple)) else [str(t["urls"])]
+            return stun + [{"urls": urls, "username": str(t["username"]), "credential": str(t["credential"])}], True
+    except Exception:
+        pass
+    fallback_turn = [
+        {
+            "urls": [
+                "turn:openrelay.metered.ca:80",
+                "turn:openrelay.metered.ca:443",
+                "turn:openrelay.metered.ca:443?transport=tcp",
+            ],
+            "username": "openrelayproject",
+            "credential": "openrelayproject",
+        }
+    ]
+    return stun + fallback_turn, False
+
+
 def main():
     st.title("🎸 Multimodal Guitar Chord Recognition")
     st.caption("Geometry-First Vision (NeckNet + MediaPipe + Tab RF) & Harmonic Audio Chromagram (GuitarSet + Custom)")
@@ -313,13 +341,25 @@ def main():
             proc.aud_min_conf = aud_min_conf
             proc.pipe.threshold = vis_thr
 
+        ice_servers, has_custom_turn = _get_ice_servers()
+        if not has_custom_turn:
+            st.info(
+                "Using public STUN/OpenRelay ICE servers. If WebRTC times out on Streamlit Cloud or a restrictive network, "
+                "add `[turn]` or `[twilio]` credentials in **App Settings -> Secrets**, or use the **Snapshot & File Upload** tab."
+            )
+
         webrtc_streamer(
             key="guitar-chord-live",
             mode=WebRtcMode.SENDRECV,
             video_frame_callback=proc.video_callback,
             audio_frame_callback=proc.audio_callback,
+            sendback_audio=False,
             media_stream_constraints={
-                "video": True,
+                "video": {
+                    "width": {"ideal": 640},
+                    "height": {"ideal": 480},
+                    "frameRate": {"ideal": 15, "max": 20},
+                },
                 "audio": {
                     "echoCancellation": False,
                     "noiseSuppression": False,
@@ -327,16 +367,7 @@ def main():
                 },
             },
             async_processing=True,
-            rtc_configuration={
-                "iceServers": [
-                    {"urls": ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"]},
-                    {
-                        "urls": ["turn:openrelay.metered.ca:80", "turn:openrelay.metered.ca:443", "turn:openrelay.metered.ca:443?transport=tcp"],
-                        "username": "openrelayproject",
-                        "credential": "openrelayproject",
-                    },
-                ]
-            },
+            rtc_configuration={"iceServers": ice_servers},
         )
 
     with tab_upload:
