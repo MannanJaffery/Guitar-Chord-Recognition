@@ -125,6 +125,8 @@ class LiveProcessor:
         self.last_aud_eval = 0.0
         self.aud_frames = 0
         self.last_aud_err = None
+        self.last_vis_eval = 0.0
+        self.last_vis_out = None
 
     @staticmethod
     def _make_silent(frame: av.AudioFrame) -> av.AudioFrame:
@@ -255,7 +257,11 @@ class LiveProcessor:
             img = self._render_black_audio(H, W)
             return av.VideoFrame.from_ndarray(img, format="bgr24")
 
-        out = self.pipe.step(bgr)
+        now = time.time()
+        if self.last_vis_out is None or (now - self.last_vis_eval) >= 0.12:
+            self.last_vis_eval = now
+            self.last_vis_out = self.pipe.step(bgr)
+        out = dict(self.last_vis_out)
         if mode == "Video + Audio (Fusion)" and self.aud_clf is not None:
             f_probs, f_best, f_conf, _ = fuse_vis_aud(out, a_probs, self.aud_classes, audio_weight=a_weight)
             if f_probs is not None:
@@ -397,9 +403,9 @@ def main():
                     "frameRate": {"ideal": 15, "max": 20},
                 },
                 "audio": {
-                    "echoCancellation": False,
-                    "noiseSuppression": False,
-                    "autoGainControl": False,
+                    "echoCancellation": {"ideal": False},
+                    "noiseSuppression": {"ideal": False},
+                    "autoGainControl": {"ideal": False},
                 },
             },
             async_processing=True,
