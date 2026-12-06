@@ -8,7 +8,8 @@ pyyaml>=6.0
 tqdm>=4.66
 
 # Computer Vision & MediaPipe
-opencv-python>=4.8.0
+opencv-python-headless>=4.8.0; sys_platform == "linux"
+opencv-python>=4.8.0; sys_platform != "linux"
 mediapipe>=0.10.0
 
 # Deep Learning (PyTorch) & Machine Learning
