@@ -333,7 +333,8 @@ def _get_ice_servers():
     ]
     try:
         if "twilio" in st.secrets:
-            return stun + get_twilio_ice_servers(), True
+            twilio_servers = get_twilio_ice_servers() or []
+            return stun + list(twilio_servers), True
         if "turn" in st.secrets:
             t = st.secrets["turn"]
             urls = list(t["urls"]) if isinstance(t["urls"], (list, tuple)) else [str(t["urls"])]
@@ -402,15 +403,23 @@ def main():
                     "height": {"ideal": 480},
                     "frameRate": {"ideal": 15, "max": 20},
                 },
-                "audio": {
-                    "echoCancellation": {"ideal": False},
-                    "noiseSuppression": {"ideal": False},
-                    "autoGainControl": {"ideal": False},
-                },
+                "audio": True,
             },
             async_processing=True,
             rtc_configuration={"iceServers": ice_servers},
         )
+
+        if live_mode == "Audio Only (Black Mic Screen)" and aud_bundle is not None:
+            st.divider()
+            st.caption("Cloud Backup (HTTPS — no WebRTC required): record a quick strum below if WebRTC mic frames stay at 0.")
+            quick_mic = st.audio_input("Record guitar strum", key="live_tab_quick_mic")
+            if quick_mic is not None:
+                _, q_best, q_conf, q_chroma, q_rms, _, q_cls = analyze_audio_bytes(quick_mic.getvalue(), aud_bundle)
+                if q_best:
+                    st.success(f"Detected Chord: **{q_best}** ({q_conf * 100:.0f}%) — RMS `{q_rms:.4f}`")
+                else:
+                    st.info(f"Silence or non-guitar noise detected (RMS `{q_rms:.4f}`).")
+                st.bar_chart(pd.DataFrame({"Energy": q_chroma}, index=NOTE_NAMES))
 
     with tab_upload:
         vis_out = None
