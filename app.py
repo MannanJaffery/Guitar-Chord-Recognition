@@ -111,6 +111,7 @@ class LiveProcessor:
         self.mode = "Video + Audio (Fusion)"
         self.show_structure = True
         self.audio_weight = 0.40
+        self.aud_min_conf = 0.25
 
         # Audio state
         self.resampler = av.AudioResampler(format="flt", layout="mono", rate=SR)
@@ -146,7 +147,7 @@ class LiveProcessor:
 
         if should_eval:
             feat, chroma, rms, flat = extract_chroma_features(y_copy, SR)
-            active = is_guitar_active(rms, flat, rms_thr=0.004)
+            active = is_guitar_active(rms, flat, rms_thr=0.003, flat_thr=0.55)
             with self.lock:
                 self.last_chroma = chroma
                 self.last_rms = rms
@@ -160,7 +161,7 @@ class LiveProcessor:
                     top = int(np.argmax(avg))
                     conf = float(avg[top])
                     lbl = str(self.aud_classes[top])
-                    if lbl == "Noise" or conf < 0.45:
+                    if lbl == "Noise" or conf < self.aud_min_conf:
                         self.aud_probs, self.aud_best, self.aud_conf = None, None, 0.0
                     else:
                         self.aud_probs, self.aud_best, self.aud_conf = avg, lbl, conf
@@ -284,6 +285,7 @@ def main():
         st.header("Settings")
         show_structure = st.checkbox("Show strings & numbered frets", value=True)
         vis_thr = st.slider("Visual 'Not Sure' threshold", 0.0, 0.8, 0.0, 0.05)
+        aud_min_conf = st.slider("Audio Confidence threshold", 0.1, 0.8, 0.25, 0.05)
         aud_weight = st.slider("Audio Fusion Weight", 0.0, 1.0, 0.40, 0.05)
         st.divider()
         st.markdown(f"**Chords ({len(vis_meta['classes'])}):** `{', '.join(vis_meta['classes'])}`")
@@ -308,6 +310,7 @@ def main():
             proc.mode = live_mode
             proc.show_structure = show_structure
             proc.audio_weight = aud_weight
+            proc.aud_min_conf = aud_min_conf
             proc.pipe.threshold = vis_thr
 
         webrtc_streamer(
