@@ -11,6 +11,7 @@ import torch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
+# pyrefly: ignore[missing-import]
 from geometry_features import (
     FRET_G1,
     FRET_NUT_S,
@@ -21,6 +22,7 @@ from geometry_features import (
     string_coord,
     tab_features,
 )
+# pyrefly: ignore[missing-import]
 from live_pipeline import LandmarkTracker, knn_distance
 
 
@@ -93,12 +95,14 @@ def test_trained_models_loadable():
     probs = clf.predict_proba(x_dummy)
     assert probs.shape == (1, 9)
 
+    # pyrefly: ignore[missing-import]
     from train_string_detector import StringNet
     snet = StringNet()
     snet.load_state_dict(torch.load(models_dir / "string_net.pt", map_location="cpu", weights_only=False)["model"])
     snet.eval()
     assert snet(torch.zeros((1, 1, 160, 640))).shape == (1, 6)
 
+    # pyrefly: ignore[missing-import]
     from train_fret_detector import FretNet
     fnet = FretNet()
     fnet.load_state_dict(torch.load(models_dir / "fret_net.pt", map_location="cpu", weights_only=False)["model"])
@@ -108,6 +112,7 @@ def test_trained_models_loadable():
 
 def test_pipeline_invalid_ema_no_crash():
     """Regression test: Pipeline.step() must not crash with perspectiveTransform when ema becomes invalid."""
+    # pyrefly: ignore[missing-import]
     from live_pipeline import Pipeline
 
     class DummyClf:
