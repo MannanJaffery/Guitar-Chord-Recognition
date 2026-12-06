@@ -158,6 +158,7 @@ class LiveProcessor:
             return out_frames
 
         arr = np.concatenate(chunks).astype(np.float32)
+        y_copy = None
         with self.lock:
             self.aud_frames += len(frames)
             n = len(arr)
@@ -167,12 +168,11 @@ class LiveProcessor:
                 self.buf = np.roll(self.buf, -n)
                 self.buf[-n:] = arr
             now = time.time()
-            should_eval = (now - self.last_aud_eval) >= 0.12
-            if should_eval:
+            if (now - self.last_aud_eval) >= 0.12:
                 self.last_aud_eval = now
                 y_copy = self.buf.copy()
 
-        if should_eval:
+        if y_copy is not None:
             try:
                 feat, chroma, rms, flat = extract_chroma_features(y_copy, SR)
                 active = is_guitar_active(rms, flat, rms_thr=0.002, flat_thr=0.60)
@@ -333,7 +333,8 @@ def _get_ice_servers():
     ]
     try:
         if "twilio" in st.secrets:
-            twilio_servers = get_twilio_ice_servers() or []
+            tw = st.secrets["twilio"]
+            twilio_servers = get_twilio_ice_servers(str(tw["account_sid"]), str(tw["auth_token"]))
             return stun + list(twilio_servers), True
         if "turn" in st.secrets:
             t = st.secrets["turn"]
