@@ -123,16 +123,41 @@ class LiveProcessor:
         self.last_chroma = np.zeros(12, dtype=np.float32)
         self.last_rms = 0.0
         self.last_aud_eval = 0.0
+        self.aud_frames = 0
+        self.last_aud_err = None
 
-    def audio_callback(self, frame: av.AudioFrame) -> av.AudioFrame:
+    @staticmethod
+    def _make_silent(frame: av.AudioFrame) -> av.AudioFrame:
+        silent = av.AudioFrame(format=frame.format.name, layout=frame.layout.name, samples=frame.samples)
+        silent.sample_rate = frame.sample_rate
+        silent.pts = frame.pts
+        silent.time_base = frame.time_base
+        for p in silent.planes:
+            p.update(bytes(p.buffer_size))
+        return silent
+
+    def _ingest_audio_frames(self, frames: list) -> list:
         if self.aud_clf is None:
-            return frame
-        resampled = self.resampler.resample(frame)
-        if not resampled:
-            return frame
-        arr = np.concatenate([r.to_ndarray().ravel() for r in resampled]).astype(np.float32)
+            return frames
+        chunks = []
+        out_frames = []
+        for frame in frames:
+            try:
+                resampled = self.resampler.resample(frame)
+                if resampled:
+                    for r in resampled:
+                        chunks.append(r.to_ndarray().ravel())
+            except Exception as exc:
+                with self.lock:
+                    self.last_aud_err = str(exc)[:60]
+            out_frames.append(self._make_silent(frame))
 
+        if not chunks:
+            return out_frames
+
+        arr = np.concatenate(chunks).astype(np.float32)
         with self.lock:
+            self.aud_frames += len(frames)
             n = len(arr)
             if n >= len(self.buf):
                 self.buf[:] = arr[-len(self.buf) :]
@@ -146,33 +171,37 @@ class LiveProcessor:
                 y_copy = self.buf.copy()
 
         if should_eval:
-            feat, chroma, rms, flat = extract_chroma_features(y_copy, SR)
-            active = is_guitar_active(rms, flat, rms_thr=0.003, flat_thr=0.55)
-            with self.lock:
-                self.last_chroma = chroma
-                self.last_rms = rms
-                if not active:
-                    self.hist.clear()
-                    self.aud_probs, self.aud_best, self.aud_conf = None, None, 0.0
-                else:
-                    pr = self.aud_clf.predict_proba(feat[None])[0]
-                    self.hist.append(pr)
-                    avg = np.mean(self.hist, axis=0)
-                    top = int(np.argmax(avg))
-                    conf = float(avg[top])
-                    lbl = str(self.aud_classes[top])
-                    if lbl == "Noise" or conf < self.aud_min_conf:
+            try:
+                feat, chroma, rms, flat = extract_chroma_features(y_copy, SR)
+                active = is_guitar_active(rms, flat, rms_thr=0.002, flat_thr=0.60)
+                with self.lock:
+                    self.last_chroma = chroma
+                    self.last_rms = rms
+                    self.last_aud_err = None
+                    if not active:
+                        self.hist.clear()
                         self.aud_probs, self.aud_best, self.aud_conf = None, None, 0.0
                     else:
-                        self.aud_probs, self.aud_best, self.aud_conf = avg, lbl, conf
-        # Return silence with preserved pts/time_base so aiortc never stalls RTP timestamps
-        silent = av.AudioFrame(format=frame.format.name, layout=frame.layout.name, samples=frame.samples)
-        silent.sample_rate = frame.sample_rate
-        silent.pts = frame.pts
-        silent.time_base = frame.time_base
-        for p in silent.planes:
-            p.update(bytes(p.buffer_size))
-        return silent
+                        pr = self.aud_clf.predict_proba(feat[None])[0]
+                        self.hist.append(pr)
+                        avg = np.mean(self.hist, axis=0)
+                        top = int(np.argmax(avg))
+                        conf = float(avg[top])
+                        lbl = str(self.aud_classes[top])
+                        if lbl == "Noise" or conf < self.aud_min_conf:
+                            self.aud_probs, self.aud_best, self.aud_conf = None, None, 0.0
+                        else:
+                            self.aud_probs, self.aud_best, self.aud_conf = avg, lbl, conf
+            except Exception as exc:
+                with self.lock:
+                    self.last_aud_err = str(exc)[:60]
+        return out_frames
+
+    def audio_callback(self, frame: av.AudioFrame) -> av.AudioFrame:
+        return self._ingest_audio_frames([frame])[0]
+
+    async def queued_audio_callback(self, frames: list[av.AudioFrame]) -> list[av.AudioFrame]:
+        return self._ingest_audio_frames(frames)
 
     def _render_black_audio(self, H: int, W: int):
         s = max(H, W) / 720.0
@@ -180,6 +209,7 @@ class LiveProcessor:
         with self.lock:
             a_probs, a_best, a_conf = self.aud_probs, self.aud_best, self.aud_conf
             chroma, rms = self.last_chroma.copy(), self.last_rms
+            aud_frames, aud_err = self.aud_frames, self.last_aud_err
 
         cv2.putText(img, "AUDIO MODE (LIVE MICROPHONE)", (int(20 * s), int(42 * s)), cv2.FONT_HERSHEY_SIMPLEX, 0.9 * s, (0, 200, 255), 2, cv2.LINE_AA)
         if a_best:
@@ -204,7 +234,8 @@ class LiveProcessor:
             cv2.rectangle(img, (x0, base_y - bh), (x0 + bar_w, base_y), (0, 220, 120), -1)
             cv2.putText(img, note, (x0 + 2, base_y + int(20 * s)), cv2.FONT_HERSHEY_SIMPLEX, 0.5 * s, (200, 200, 200), 1, cv2.LINE_AA)
 
-        cv2.putText(img, f"RMS: {rms:.3f}", (int(20 * s), int(75 * s)), cv2.FONT_HERSHEY_SIMPLEX, 0.55 * s, (160, 160, 160), 1, cv2.LINE_AA)
+        status_txt = f"RMS: {rms:.4f} | Frames: {aud_frames}" + (f" | Err: {aud_err}" if aud_err else "")
+        cv2.putText(img, status_txt, (int(20 * s), int(75 * s)), cv2.FONT_HERSHEY_SIMPLEX, 0.55 * s, (160, 160, 160), 1, cv2.LINE_AA)
         return img
 
     def video_callback(self, frame: av.VideoFrame) -> av.VideoFrame:
@@ -218,6 +249,7 @@ class LiveProcessor:
             show_struct = self.show_structure
             a_weight = self.audio_weight
             a_probs, a_best, a_conf = self.aud_probs, self.aud_best, self.aud_conf
+            rms, aud_frames, aud_err = self.last_rms, self.aud_frames, self.last_aud_err
 
         if mode == "Audio Only (Black Mic Screen)":
             img = self._render_black_audio(H, W)
@@ -231,8 +263,13 @@ class LiveProcessor:
 
         img = draw_overlay(bgr.copy(), out, structure=show_struct)
         if mode == "Video + Audio (Fusion)":
-            aud_txt = f"Mic: {a_best} ({a_conf*100:.0f}%)" if a_best else "Mic: silent"
-            cv2.putText(img, aud_txt, (10, H - 12), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 220, 180) if a_best else (140, 140, 140), 1, cv2.LINE_AA)
+            if aud_err:
+                aud_txt = f"Mic Err: {aud_err}"
+            elif a_best:
+                aud_txt = f"Mic: {a_best} ({a_conf*100:.0f}%) | RMS {rms:.3f}"
+            else:
+                aud_txt = f"Mic: silent (RMS {rms:.4f} | F:{aud_frames})"
+            cv2.putText(img, aud_txt, (10, H - 12), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 220, 180) if a_best else (160, 160, 160), 1, cv2.LINE_AA)
         return av.VideoFrame.from_ndarray(img, format="bgr24")
 
 
@@ -351,8 +388,8 @@ def main():
             key="guitar-chord-live",
             mode=WebRtcMode.SENDRECV,
             video_frame_callback=proc.video_callback,
-            audio_frame_callback=proc.audio_callback,
-            audio_html_attrs={"muted": True},
+            queued_audio_frames_callback=proc.queued_audio_callback,
+            audio_html_attrs={"autoPlay": True, "muted": True},
             media_stream_constraints={
                 "video": {
                     "width": {"ideal": 640},
