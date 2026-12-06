@@ -1,0 +1,26 @@
+========================================================================
+AI PROJECT SUBMISSION — PATH A (MULTIMODAL GUITAR CHORD RECOGNITION)
+========================================================================
+
+TEAM MEMBERS & EQUAL CONTRIBUTION (33.3% EACH):
+1. Mannan   | Roll No: i243038 | Contribution: 33.3% (Equal)
+2. Zain     | Roll No: i243115 | Contribution: 33.3% (Equal)
+3. Sajawal  | Roll No: k243068 | Contribution: 33.3% (Equal)
+
+IMPORTANT LINKS:
+- Live Deployed Streamlit App (Path A):
+  https://guitar-chord-recognition-wh6zytee5xy6j6pqgneznb.streamlit.app/
+
+- Demo Video (Google Drive):
+  https://drive.google.com/file/d/1sDzq6C2h2Et0_If0W69HC6rJVeHsw5Yh/view?usp=drivesdk
+
+- GitHub Repository (branch: feat/multistage-9chord-pipeline):
+  https://github.com/MannanJaffery/Guitar-Chord-Recognition
+
+INCLUDED DELIVERABLES (AI_Project_Statement.pdf p. 3):
+1. Source Code               -> app.py, scripts/, src/, tests/, configs/, notebooks/, deploy_models/
+2. Project Report            -> Project_Report.pdf
+3. Working Streamlit App     -> app.py + Live URL above
+4. Presentation Slides       -> Presentation_Slides.pptx
+5. Evidence of Evaluation    -> evidence_of_evaluation/ (metrics, charts, JSONs, pytest_results.txt)
+6. Video Link                -> Listed above (Google Drive)

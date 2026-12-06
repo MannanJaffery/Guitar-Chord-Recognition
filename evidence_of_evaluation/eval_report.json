@@ -1,0 +1,6 @@
+{
+  "neck_best_iou": 0.9216173164414432,
+  "fingertip_best_err_px": 19.69076604109976,
+  "guifir_pose_frames": 2530,
+  "guifir_chord_frames": 81
+}

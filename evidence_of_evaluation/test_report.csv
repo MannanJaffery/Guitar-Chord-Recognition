@@ -1,0 +1,10 @@
+model,subset,n,acc,top3,bal_acc,macro_f1,root_acc,mm_acc
+A1 whole-image CNN,all test images,351,0.937,0.991,0.86,0.857,0.937,1.0
+A1 whole-image CNN,test images WITH features,87,0.966,1.0,0.821,0.819,0.966,1.0
+A1 whole-image CNN,test images WITHOUT features,264,0.928,0.989,0.931,0.926,0.928,1.0
+A2 crop CNN,all test images,351,0.795,0.946,0.721,0.698,0.803,0.974
+A2 crop CNN,test images WITH features,87,0.92,0.989,0.706,0.698,0.931,0.977
+A2 crop CNN,test images WITHOUT features,264,0.754,0.932,0.774,0.743,0.761,0.973
+FUSION (what the system answers),all test images,351,0.937,0.991,0.86,0.857,0.937,1.0
+FUSION (what the system answers),test images WITH features,87,0.966,1.0,0.821,0.819,0.966,1.0
+FUSION (what the system answers),test images WITHOUT features,264,0.928,0.989,0.931,0.926,0.928,1.0

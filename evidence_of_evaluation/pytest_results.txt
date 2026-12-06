@@ -1,0 +1,18 @@
+﻿============================= test session starts =============================
+platform win32 -- Python 3.12.10, pytest-9.2.0, pluggy-1.7.0 -- C:\Users\Tech Mehal\Desktop\Projects\Guitar-Chord-Recognition\.venv\Scripts\python.exe
+cachedir: .pytest_cache
+rootdir: C:\Users\Tech Mehal\Desktop\Projects\Guitar-Chord-Recognition
+plugins: anyio-4.16.0
+collecting ... collected 9 items
+
+tests/test_audio_pipeline.py::test_chroma_pitch_classes PASSED           [ 11%]
+tests/test_audio_pipeline.py::test_silence_and_noise_rejected PASSED     [ 22%]
+tests/test_audio_pipeline.py::test_multimodal_fusion_cases PASSED        [ 33%]
+tests/test_pipeline.py::test_fret_and_string_math PASSED                 [ 44%]
+tests/test_pipeline.py::test_feature_vector_shapes PASSED                [ 55%]
+tests/test_pipeline.py::test_neck_geometry_validation PASSED             [ 66%]
+tests/test_pipeline.py::test_landmark_tracker_persistence PASSED         [ 77%]
+tests/test_pipeline.py::test_trained_models_loadable PASSED              [ 88%]
+tests/test_pipeline.py::test_pipeline_invalid_ema_no_crash PASSED        [100%]
+
+============================= 9 passed in 10.12s ==============================
