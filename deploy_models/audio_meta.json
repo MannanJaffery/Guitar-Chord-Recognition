@@ -1,0 +1,23 @@
+{
+ "model": "RandomForest (200)",
+ "classes": [
+  "A",
+  "Am",
+  "Bm",
+  "C",
+  "D",
+  "Dm",
+  "E",
+  "F",
+  "G"
+ ],
+ "sr": 22050,
+ "win_sec": 0.75,
+ "cv_own_5fold": 0.8628841607565012,
+ "cv_own_open_vs_alt": 0.5839243498817966,
+ "cv_all_7_guitars": 0.8591043346371837,
+ "guitarset_windows": 12104,
+ "real_ext_windows": 0,
+ "real_own_windows": 423,
+ "total_windows": 12527
+}

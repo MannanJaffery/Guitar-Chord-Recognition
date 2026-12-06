@@ -65,6 +65,10 @@ hf_token*
 # ---- Trained models and Colab results downloaded from Google Colab (large, reproducible, not for git) ----
 artifacts/
 *.joblib
+!deploy_models/
+!deploy_models/**
+!deploy_models/*.pt
+!deploy_models/*.joblib
 
 # ---- Private project tracker (status, numbers, decisions, activity log) ----
 PROJECT_TRACKER.md
