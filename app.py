@@ -113,6 +113,7 @@ class LiveProcessor:
         self.audio_weight = 0.40
 
         # Audio state
+        self.resampler = av.AudioResampler(format="flt", layout="mono", rate=SR)
         self.buf = np.zeros(WIN_SAMPLES, dtype=np.float32)
         self.hist = collections.deque(maxlen=3)
         self.aud_probs = None
@@ -125,18 +126,10 @@ class LiveProcessor:
     def audio_callback(self, frame: av.AudioFrame) -> av.AudioFrame:
         if self.aud_clf is None:
             return frame
-        arr = frame.to_ndarray()
-        if arr.ndim > 1:
-            arr = arr.mean(axis=0)
-        if np.issubdtype(arr.dtype, np.integer):
-            arr = arr.astype(np.float32) / float(np.iinfo(arr.dtype).max)
-        else:
-            arr = arr.astype(np.float32)
-
-        in_sr = frame.sample_rate or 48000
-        if in_sr != SR and len(arr) > 0:
-            n_new = max(1, int(round(len(arr) * SR / in_sr)))
-            arr = np.interp(np.linspace(0, len(arr) - 1, n_new), np.arange(len(arr)), arr).astype(np.float32)
+        resampled = self.resampler.resample(frame)
+        if not resampled:
+            return frame
+        arr = np.concatenate([r.to_ndarray().ravel() for r in resampled]).astype(np.float32)
 
         with self.lock:
             n = len(arr)
@@ -153,7 +146,7 @@ class LiveProcessor:
 
         if should_eval:
             feat, chroma, rms, flat = extract_chroma_features(y_copy, SR)
-            active = is_guitar_active(rms, flat)
+            active = is_guitar_active(rms, flat, rms_thr=0.004)
             with self.lock:
                 self.last_chroma = chroma
                 self.last_rms = rms
@@ -376,8 +369,21 @@ def main():
                 pipe = make_visual_pipeline(neck, hand, vis_bundle, vis_meta, threshold=vis_thr)
                 vis_out = pipe.step(bgr)
                 st.image(cv2.cvtColor(draw_overlay(bgr.copy(), vis_out, structure=show_structure), cv2.COLOR_BGR2RGB), use_container_width=True)
-                if vis_out["answer"]:
+                if vis_out["out_of_pos"]:
+                    st.warning(f"Out of open position (fret ~{vis_out['fret']:.1f})")
+                elif vis_out["unfamiliar"]:
+                    st.warning("Unfamiliar hand shape — no chord")
+                elif vis_out["answer"]:
                     st.success(f"Visual Chord: **{vis_out['answer']}** ({vis_out['conf']*100:.1f}%)")
+                else:
+                    st.info("No hand / neck detected or uncertain")
+                if vis_out["tips"]:
+                    finger_names = ["Index", "Middle", "Ring", "Little"]
+                    tab_df = pd.DataFrame([
+                        {"Finger": finger_names[i], "String": t["string"], "Fret": t["slot"]}
+                        for i, t in enumerate(vis_out["tips"])
+                    ])
+                    st.dataframe(tab_df, hide_index=True, use_container_width=True)
 
         with col_a:
             if aud_bundle is not None:
@@ -399,15 +405,22 @@ def main():
                     if a_best:
                         st.success(f"Audio Chord: **{a_best}** ({a_conf*100:.1f}%)")
                     else:
-                        st.warning(f"Silent/noise (RMS={max_rms:.4f})")
+                        st.warning(f"Silent/noise (RMS={max_rms:.4f}, Flatness={min_flat:.2f})")
+                    if a_probs is not None:
+                        prob_df = pd.DataFrame({"Chord": a_classes, "Probability": a_probs}).sort_values("Probability", ascending=False).head(5)
+                        st.dataframe(prob_df, hide_index=True, use_container_width=True)
                     st.bar_chart(pd.DataFrame({"Energy": chroma}, index=NOTE_NAMES))
 
         if vis_out is not None or aud_res is not None:
+            st.divider()
+            st.subheader("3. Multimodal Fusion Result")
             a_probs = aud_res[0] if aud_res is not None else None
             a_classes = aud_res[6] if aud_res is not None else []
             _, f_best, f_conf, f_src = fuse_vis_aud(vis_out, a_probs, a_classes, audio_weight=aud_weight)
             if f_best:
-                st.metric(f"Fused Prediction ({f_src})", f_best, f"{f_conf*100:.1f}% confidence")
+                st.metric(f"Final Predicted Chord ({f_src})", f_best, f"{f_conf*100:.1f}% confidence")
+            else:
+                st.info("Provide a guitar photo/video or audio strum above to see the fused prediction.")
 
 
 if __name__ == "__main__":
