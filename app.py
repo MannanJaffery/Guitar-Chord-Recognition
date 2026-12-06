@@ -164,7 +164,12 @@ class LiveProcessor:
                         self.aud_probs, self.aud_best, self.aud_conf = None, None, 0.0
                     else:
                         self.aud_probs, self.aud_best, self.aud_conf = avg, lbl, conf
-        return frame
+        # Return silence to browser so mic audio never plays back out of speakers (eliminates echo loop)
+        silent = av.AudioFrame(format=frame.format.name, layout=frame.layout.name, samples=frame.samples)
+        silent.sample_rate = frame.sample_rate
+        for p in silent.planes:
+            p.update(bytes(p.buffer_size))
+        return silent
 
     def _render_black_audio(self, H: int, W: int):
         s = max(H, W) / 720.0
@@ -310,7 +315,14 @@ def main():
             mode=WebRtcMode.SENDRECV,
             video_frame_callback=proc.video_callback,
             audio_frame_callback=proc.audio_callback,
-            media_stream_constraints={"video": True, "audio": True},
+            media_stream_constraints={
+                "video": True,
+                "audio": {
+                    "echoCancellation": False,
+                    "noiseSuppression": False,
+                    "autoGainControl": False,
+                },
+            },
             async_processing=True,
             rtc_configuration={"iceServers": [{"urls": ["stun:stun.l.google.com:19302"]}]},
         )
