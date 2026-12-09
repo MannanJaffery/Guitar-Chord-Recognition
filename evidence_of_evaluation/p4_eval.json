@@ -1,0 +1,108 @@
+{
+ "rehearsal": false,
+ "base_cnn": "A1",
+ "alpha": 0.0,
+ "abstain_threshold": 0.5,
+ "test_report": [
+  {
+   "model": "A1 whole-image CNN",
+   "subset": "all test images",
+   "n": 351,
+   "acc": 0.937,
+   "top3": 0.991,
+   "bal_acc": 0.86,
+   "macro_f1": 0.857,
+   "root_acc": 0.937,
+   "mm_acc": 1.0
+  },
+  {
+   "model": "A1 whole-image CNN",
+   "subset": "test images WITH features",
+   "n": 87,
+   "acc": 0.966,
+   "top3": 1.0,
+   "bal_acc": 0.821,
+   "macro_f1": 0.819,
+   "root_acc": 0.966,
+   "mm_acc": 1.0
+  },
+  {
+   "model": "A1 whole-image CNN",
+   "subset": "test images WITHOUT features",
+   "n": 264,
+   "acc": 0.928,
+   "top3": 0.989,
+   "bal_acc": 0.931,
+   "macro_f1": 0.926,
+   "root_acc": 0.928,
+   "mm_acc": 1.0
+  },
+  {
+   "model": "A2 crop CNN",
+   "subset": "all test images",
+   "n": 351,
+   "acc": 0.795,
+   "top3": 0.946,
+   "bal_acc": 0.721,
+   "macro_f1": 0.698,
+   "root_acc": 0.803,
+   "mm_acc": 0.974
+  },
+  {
+   "model": "A2 crop CNN",
+   "subset": "test images WITH features",
+   "n": 87,
+   "acc": 0.92,
+   "top3": 0.989,
+   "bal_acc": 0.706,
+   "macro_f1": 0.698,
+   "root_acc": 0.931,
+   "mm_acc": 0.977
+  },
+  {
+   "model": "A2 crop CNN",
+   "subset": "test images WITHOUT features",
+   "n": 264,
+   "acc": 0.754,
+   "top3": 0.932,
+   "bal_acc": 0.774,
+   "macro_f1": 0.743,
+   "root_acc": 0.761,
+   "mm_acc": 0.973
+  },
+  {
+   "model": "FUSION (what the system answers)",
+   "subset": "all test images",
+   "n": 351,
+   "acc": 0.937,
+   "top3": 0.991,
+   "bal_acc": 0.86,
+   "macro_f1": 0.857,
+   "root_acc": 0.937,
+   "mm_acc": 1.0
+  },
+  {
+   "model": "FUSION (what the system answers)",
+   "subset": "test images WITH features",
+   "n": 87,
+   "acc": 0.966,
+   "top3": 1.0,
+   "bal_acc": 0.821,
+   "macro_f1": 0.819,
+   "root_acc": 0.966,
+   "mm_acc": 1.0
+  },
+  {
+   "model": "FUSION (what the system answers)",
+   "subset": "test images WITHOUT features",
+   "n": 264,
+   "acc": 0.928,
+   "top3": 0.989,
+   "bal_acc": 0.931,
+   "macro_f1": 0.926,
+   "root_acc": 0.928,
+   "mm_acc": 1.0
+  }
+ ],
+ "own_photos": null
+}

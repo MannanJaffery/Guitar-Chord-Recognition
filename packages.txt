@@ -1,0 +1,10 @@
+libgl1
+libegl1
+libgles2
+libglib2.0-0
+libx11-6
+libxext6
+libxrender1
+libsm6
+libatomic1
+libusb-1.0-0

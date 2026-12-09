@@ -13,6 +13,17 @@ Instead of feeding raw room pixels into an end-to-end CNN (which memorizes wall 
 1. **Vision** locates the fretboard, maps fingertips into **guitar-neck coordinates** (`string 1–6`, `fret 0–4`), and classifies the physical fingering tab.
 2. **Audio** computes a high-resolution **log-compressed Harmonic Chromagram** (`75–1400 Hz` + bass `75–260 Hz`) from the microphone and fuses predictions in real time.
 
+> **Live Web App (Streamlit Cloud):** https://guitar-chord-recognition-wh6zytee5xy6j6pqgneznb.streamlit.app/
+
+---
+
+## Live Recognition Showcase
+
+| Visual Pipeline (Geometry + Strings/Frets + Tab) | Audio Mode (50-Dim Harmonic Chromagram) |
+|---|---|
+| ![Visual Chord Recognition](docs/images/demo_vision_chord.png) | ![Audio Chromagram Mode](docs/images/demo_audio_mode.png) |
+| *Detected fretboard corners (`NeckNet`), 6 strings (`StringNet`), numbered frets (`FretNet`), fingertip coordinates (`S6 F2`, `S3 F3`, `S1 F4`), and **`G 100%`** chord classification.* | *Pure-black Microphone Audio Mode showing live RMS gate, Top-3 chord probabilities, and 12-note Chromagram pitch-class energy (`C`, `E`, `G`) classifying **`C 100%`**.* |
+
 ---
 
 ## Why Geometry-First? (The "Shortcut Learning" Discovery)

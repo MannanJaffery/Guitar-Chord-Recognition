@@ -1,0 +1,30 @@
+{
+ "features": "tab_only (8 numbers)",
+ "model": "Ensemble (RF + HGB)",
+ "columns": [
+  "str0",
+  "str1",
+  "str2",
+  "str3",
+  "fr0",
+  "fr1",
+  "fr2",
+  "fr3"
+ ],
+ "classes": [
+  "A",
+  "Am",
+  "Bm",
+  "C",
+  "D",
+  "Dm",
+  "E",
+  "F",
+  "G"
+ ],
+ "smooth_k": 5,
+ "cv_per_frame": 0.6584905660377358,
+ "cv_averaged": 0.7905660377358491,
+ "novelty_keep": 0.97,
+ "novelty_thr": 2.589461242196506
+}
